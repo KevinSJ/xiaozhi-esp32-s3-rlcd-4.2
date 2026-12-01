@@ -29,10 +29,9 @@ set(SOURCES "audio/audio_codec.cc"
             "display/lvgl_display/gif/gifdec.c"
             "display/lvgl_display/jpg/image_to_jpeg.cpp"
             "display/lvgl_display/jpg/jpeg_to_image.c"
-            "protocols/protocol.cc"
-            "protocols/text_glyph_payload.cc"
-            "protocols/mqtt_protocol.cc"
-            "protocols/websocket_protocol.cc"
+            "openai/openai_config.cc"
+            "openai/openai_client.cc"
+            "openai/config_web_server.cc"
             "mcp_server.cc"
             "system_info.cc"
             "application.cc"
@@ -43,7 +42,7 @@ set(SOURCES "audio/audio_codec.cc"
             "main.cc"
             )
 
-set(INCLUDE_DIRS "." "display" "display/lvgl_display" "display/lvgl_display/jpg" "audio" "audio/demuxer" "protocols")
+set(INCLUDE_DIRS "." "display" "display/lvgl_display" "display/lvgl_display/jpg" "audio" "audio/demuxer" "openai")
 
 # Add board common files
 list(APPEND SOURCES

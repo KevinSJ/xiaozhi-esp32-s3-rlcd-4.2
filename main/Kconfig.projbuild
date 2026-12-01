@@ -1,10 +1,91 @@
-menu "Xiaozhi Assistant"
+menu "OpenAI Voice Assistant"
 
-config OTA_URL
-    string "Default OTA URL"
-    default "https://api.tenclass.net/xiaozhi/ota/"
-    help
-        The application will access this URL to check for new firmwares and server address.
+menu "OpenAI Compatible API Configuration"
+    config OPENAI_BASE_URL
+        string "OpenAI Compatible Base URL"
+        default "https://api.openai.com/v1"
+        help
+            Base URL for OpenAI-compatible API endpoints (/audio/transcriptions, /chat/completions, /audio/speech).
+            Can be overridden at runtime via NVS or the device config web UI.
+
+    config OPENAI_API_KEY
+        string "OpenAI API Key"
+        default ""
+        help
+            Default Bearer API key for OpenAI-compatible API calls.
+            Leave empty for local servers without authentication, or configure at runtime via Web UI / NVS.
+
+    config OPENAI_LLM_MODEL
+        string "LLM Model"
+        default "gpt-4o-mini"
+        help
+            Chat completion model name sent to /chat/completions.
+
+    config OPENAI_STT_MODEL
+        string "STT Model"
+        default "whisper-1"
+        help
+            Speech-to-text model name sent to /audio/transcriptions.
+
+    config OPENAI_TTS_MODEL
+        string "TTS Model"
+        default "tts-1"
+        help
+            Text-to-speech model name sent to /audio/speech.
+
+    config OPENAI_TTS_VOICE
+        string "TTS Voice"
+        default "alloy"
+        help
+            Voice identifier sent to /audio/speech.
+
+    config OPENAI_TTS_FORMAT
+        string "TTS Response Format (pcm, opus, mp3)"
+        default "pcm"
+        help
+            Audio format requested from /audio/speech. Supported: pcm (24kHz 16-bit LE mono), opus (OGG), mp3.
+
+    config OPENAI_SYSTEM_PROMPT
+        string "System Prompt"
+        default "You are a helpful, concise voice assistant."
+        help
+            System prompt prepended to /chat/completions conversations.
+
+    config OPENAI_MAX_HISTORY_TURNS
+        int "Max Conversation History Turns"
+        default 6
+        range 0 20
+        help
+            Maximum number of user/assistant turn pairs kept in memory.
+
+    config OPENAI_VAD_SILENCE_MS
+        int "VAD End-of-Speech Silence Timeout (ms)"
+        default 1200
+        range 300 5000
+        help
+            Milliseconds of silence after speech before auto-stopping recording and calling STT.
+
+    config OPENAI_MAX_RECORD_MS
+        int "Max Voice Recording Duration (ms)"
+        default 12000
+        range 2000 30000
+        help
+            Upper bound on a single voice recording turn in milliseconds.
+
+    config OPENAI_HTTP_TIMEOUT_MS
+        int "OpenAI HTTP Request Timeout (ms)"
+        default 30000
+        range 5000 120000
+        help
+            HTTP timeout for STT, LLM, and TTS requests in milliseconds.
+
+    config CONFIG_WEB_SERVER_PORT
+        int "Runtime Config Web Server Port"
+        default 8081
+        range 80 65535
+        help
+            TCP port for the runtime OpenAI configuration and test web UI.
+endmenu
 
 choice
     prompt "Flash Assets"
@@ -1039,12 +1120,6 @@ config CUSTOM_WAKE_WORD_THRESHOLD
     help
         Custom Wake Word Threshold, range 1-99, the smaller the more sensitive, default 20
 
-config SEND_WAKE_WORD_DATA
-    bool "Send Wake Word Data"
-    default y
-    depends on USE_AFE_WAKE_WORD || USE_CUSTOM_WAKE_WORD
-    help
-        Send wake word data to the server as the first message of the conversation and wait for response
 
 config WAKE_WORD_DETECTION_IN_LISTENING
     bool "Enable Wake Word Detection in Listening Mode"
@@ -1080,12 +1155,6 @@ config USE_DEVICE_AEC
     help
         To work properly, device-side AEC requires a clean output reference path from the speaker signal and physical acoustic isolation between the microphone and speaker.
 
-config USE_SERVER_AEC
-    bool "Enable Server-Side AEC (Unstable)"
-    default n
-    depends on USE_AUDIO_PROCESSOR
-    help
-        To work perperly, server-side AEC requires server support
 
 config USE_AUDIO_DEBUGGER
     bool "Enable Audio Debugger"
@@ -1118,11 +1187,6 @@ config AUDIO_DEBUG_UDP_SERVER
     help
         UDP server address, format: IP:PORT, used to receive audio debugging data
 
-config RECEIVE_CUSTOM_MESSAGE
-    bool "Enable Custom Message Reception"
-    default n
-    help
-        Enable custom message reception, allow the device to receive custom messages from the server (preferably through the MQTT protocol)
 
 menu "Camera Configuration"
     depends on !IDF_TARGET_ESP32

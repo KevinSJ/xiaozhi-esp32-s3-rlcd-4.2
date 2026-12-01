@@ -83,9 +83,9 @@ void WifiBoard::StartNetwork() {
 
     // Initialize WiFi manager
     WifiManagerConfig config;
-    config.ssid_prefix = "Xiaozhi";
+    config.ssid_prefix = "OpenAI-Voice";
     config.language = Lang::CODE;
-    config.show_ota_config = true;
+    config.show_ota_config = false;
     config.show_sleep_config = true;
 
     // Set a DHCP hostname so the router shows a friendly name instead of "espressif".

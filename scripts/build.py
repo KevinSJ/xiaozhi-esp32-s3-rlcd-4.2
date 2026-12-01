@@ -723,10 +723,7 @@ def _build_options_sdkconfig(
 
     if "aec_mode" in options:
         device = options["aec_mode"] == "device"
-        result.extend((
-            f"CONFIG_USE_DEVICE_AEC={'y' if device else 'n'}",
-            "CONFIG_USE_SERVER_AEC=n",
-        ))
+        result.append(f"CONFIG_USE_DEVICE_AEC={'y' if device else 'n'}")
         if device:
             result.append("CONFIG_USE_AUDIO_PROCESSOR=y")
 

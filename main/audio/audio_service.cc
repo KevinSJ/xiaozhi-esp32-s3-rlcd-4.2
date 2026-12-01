@@ -78,6 +78,9 @@ AudioService::~AudioService() {
     if (output_resampler_ != nullptr) {
         esp_ae_rate_cvt_close(output_resampler_);
     }
+    if (pcm_output_resampler_ != nullptr) {
+        esp_ae_rate_cvt_close(pcm_output_resampler_);
+    }
 }
 
 void AudioService::Initialize(AudioCodec* codec) {
@@ -120,7 +123,11 @@ void AudioService::Initialize(AudioCodec* codec) {
     audio_engine_ = std::make_unique<LiteAudioEngine>();
 #endif
     audio_engine_->OnOutput([this](std::vector<int16_t>&& data) {
-        PushTaskToEncodeQueue(kAudioTaskTypeEncodeToSendQueue, std::move(data));
+        if (callbacks_.on_pcm_input) {
+            callbacks_.on_pcm_input(data.data(), data.size());
+        } else {
+            PushTaskToEncodeQueue(kAudioTaskTypeEncodeToSendQueue, std::move(data));
+        }
     });
     audio_engine_->OnVadStateChange([this](bool speaking) {
         voice_detected_ = speaking;
@@ -393,15 +400,6 @@ void AudioService::AudioOutputTask() {
 
         bool notify_drained = false;
         lock.lock();
-#if CONFIG_USE_SERVER_AEC
-        /* Record the timestamp for server AEC */
-        if (task.timestamp > 0) {
-            if (timestamp_queue_.full()) {
-                timestamp_queue_.pop_front();
-            }
-            timestamp_queue_.push_back(task.timestamp);
-        }
-#endif
         output_in_flight_ = false;
         notify_drained = MarkPlaybackDrainedLocked();
         audio_queue_cv_.notify_all();
@@ -673,6 +671,64 @@ bool AudioService::PushPacketToDecodeQueue(std::unique_ptr<AudioStreamPacket> pa
     }
     playback_drained_notified_ = false;
     audio_decode_queue_.push_back(std::move(packet));
+    audio_queue_cv_.notify_all();
+    return true;
+}
+
+bool AudioService::PushPcmToPlaybackQueue(std::vector<int16_t>&& pcm, int sample_rate, bool wait) {
+    if (pcm.empty() || codec_ == nullptr || service_stopped_.load()) {
+        return false;
+    }
+
+    if (sample_rate > 0 && sample_rate != codec_->output_sample_rate()) {
+        std::lock_guard<std::mutex> rlock(pcm_resampler_mutex_);
+        if (pcm_output_resampler_ == nullptr || pcm_resampler_sample_rate_ != sample_rate) {
+            if (pcm_output_resampler_ != nullptr) {
+                esp_ae_rate_cvt_close(pcm_output_resampler_);
+                pcm_output_resampler_ = nullptr;
+            }
+            esp_ae_rate_cvt_cfg_t cfg =
+                RATE_CVT_CFG(sample_rate, codec_->output_sample_rate(), ESP_AUDIO_MONO);
+            auto ret = esp_ae_rate_cvt_open(&cfg, &pcm_output_resampler_);
+            if (ret != ESP_AE_ERR_OK || pcm_output_resampler_ == nullptr) {
+                ESP_LOGE(TAG, "Failed to open PCM output resampler (%d -> %d): %d", sample_rate,
+                         codec_->output_sample_rate(), ret);
+                pcm_resampler_sample_rate_ = 0;
+                return false;
+            }
+            pcm_resampler_sample_rate_ = sample_rate;
+        }
+        uint32_t max_out = 0;
+        esp_ae_rate_cvt_get_max_out_sample_num(pcm_output_resampler_, pcm.size(), &max_out);
+        std::vector<int16_t> resampled(max_out);
+        uint32_t actual_out = max_out;
+        esp_ae_rate_cvt_process(pcm_output_resampler_, (esp_ae_sample_t)pcm.data(), pcm.size(),
+                                (esp_ae_sample_t)resampled.data(), &actual_out);
+        resampled.resize(actual_out);
+        pcm = std::move(resampled);
+    }
+
+    AudioTask task;
+    task.type = kAudioTaskTypeDecodeToPlaybackQueue;
+    task.pcm = std::move(pcm);
+
+    std::unique_lock<std::mutex> lock(audio_queue_mutex_);
+    const uint32_t generation = playback_generation_;
+    if (audio_playback_queue_.size() >= MAX_PLAYBACK_TASKS_IN_QUEUE) {
+        if (wait) {
+            audio_queue_cv_.wait(lock, [this, generation]() {
+                return service_stopped_.load() || generation != playback_generation_ ||
+                       audio_playback_queue_.size() < MAX_PLAYBACK_TASKS_IN_QUEUE;
+            });
+        } else {
+            return false;
+        }
+    }
+    if (service_stopped_.load() || generation != playback_generation_) {
+        return false;
+    }
+    playback_drained_notified_ = false;
+    audio_playback_queue_.push_back(std::move(task));
     audio_queue_cv_.notify_all();
     return true;
 }

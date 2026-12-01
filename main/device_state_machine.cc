@@ -45,13 +45,15 @@ bool DeviceStateMachine::IsValidTransition(DeviceState from, DeviceState to) con
             return to == kDeviceStateStarting;
 
         case kDeviceStateStarting:
-            // Can go to wifi configuring or activating
+            // Can go to wifi configuring, idle, or activating
             return to == kDeviceStateWifiConfiguring ||
+                   to == kDeviceStateIdle ||
                    to == kDeviceStateActivating;
 
         case kDeviceStateWifiConfiguring:
-            // Can go to activating (after wifi connected) or audio testing
-            return to == kDeviceStateActivating ||
+            // Can go to idle, activating (after wifi connected), or audio testing
+            return to == kDeviceStateIdle ||
+                   to == kDeviceStateActivating ||
                    to == kDeviceStateAudioTesting;
 
         case kDeviceStateAudioTesting:
@@ -70,7 +72,7 @@ bool DeviceStateMachine::IsValidTransition(DeviceState from, DeviceState to) con
                    to == kDeviceStateActivating;
 
         case kDeviceStateIdle:
-            // Can go to connecting, listening (manual mode), speaking, activating, upgrading, or wifi configuring
+            // Can go to connecting, listening, speaking, notifying, upgrading, or wifi configuring
             return to == kDeviceStateConnecting ||
                    to == kDeviceStateListening ||
                    to == kDeviceStateSpeaking ||
@@ -80,13 +82,15 @@ bool DeviceStateMachine::IsValidTransition(DeviceState from, DeviceState to) con
                    to == kDeviceStateWifiConfiguring;
 
         case kDeviceStateConnecting:
-            // Can go to idle (failed) or listening (success)
+            // Can go to idle (failed), listening, or speaking (LLM/TTS ready)
             return to == kDeviceStateIdle ||
-                   to == kDeviceStateListening;
+                   to == kDeviceStateListening ||
+                   to == kDeviceStateSpeaking;
 
         case kDeviceStateListening:
-            // Can go to speaking or idle
-            return to == kDeviceStateSpeaking ||
+            // Can go to connecting (OpenAI STT/LLM), speaking, or idle
+            return to == kDeviceStateConnecting ||
+                   to == kDeviceStateSpeaking ||
                    to == kDeviceStateIdle;
 
         case kDeviceStateSpeaking:
