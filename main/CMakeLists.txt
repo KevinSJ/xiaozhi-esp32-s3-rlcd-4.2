@@ -32,6 +32,8 @@ set(SOURCES "audio/audio_codec.cc"
             "openai/openai_config.cc"
             "openai/openai_client.cc"
             "openai/config_web_server.cc"
+            "ntfy/ntfy_config.cc"
+            "ntfy/ntfy_client.cc"
             "mcp_server.cc"
             "system_info.cc"
             "application.cc"
@@ -42,7 +44,7 @@ set(SOURCES "audio/audio_codec.cc"
             "main.cc"
             )
 
-set(INCLUDE_DIRS "." "display" "display/lvgl_display" "display/lvgl_display/jpg" "audio" "audio/demuxer" "openai")
+set(INCLUDE_DIRS "." "display" "display/lvgl_display" "display/lvgl_display/jpg" "audio" "audio/demuxer" "openai" "ntfy")
 
 # Add board common files
 list(APPEND SOURCES

@@ -21,6 +21,7 @@
 #include "device_state.h"
 #include "device_state_machine.h"
 #include "notify/notify_player.h"
+#include "ntfy/ntfy_client.h"
 #include "openai/config_web_server.h"
 #include "openai/openai_client.h"
 #include "ota.h"
@@ -116,6 +117,7 @@ private:
     std::mutex mutex_;
     std::deque<std::function<void()>> main_tasks_;
     std::unique_ptr<OpenAiClient> openai_client_;
+    std::unique_ptr<NtfyClient> ntfy_client_;
     std::unique_ptr<ConfigWebServer> config_web_server_;
 
     EventGroupHandle_t event_group_ = nullptr;

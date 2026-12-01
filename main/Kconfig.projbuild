@@ -87,6 +87,40 @@ menu "OpenAI Compatible API Configuration"
             TCP port for the runtime OpenAI configuration and test web UI.
 endmenu
 
+menu "ntfy Push Notification Subscription"
+    config NTFY_ENABLED
+        bool "Enable ntfy WebSocket Subscription"
+        default n
+        help
+            Subscribe to an ntfy topic over WebSocket and display/speak incoming notifications via OpenAI TTS.
+            Can also be enabled and configured at runtime via NVS or the device config web UI.
+
+    config NTFY_SERVER_URL
+        string "ntfy Server URL"
+        default "https://ntfy.sh"
+        help
+            Base URL of the ntfy server (e.g. https://ntfy.sh or http://192.168.1.50:8080).
+
+    config NTFY_TOPIC
+        string "ntfy Topic"
+        default ""
+        help
+            Topic name to subscribe to (e.g. my-home-alerts).
+
+    config NTFY_AUTH_TOKEN
+        string "ntfy Auth Token (optional)"
+        default ""
+        help
+            Optional Bearer access token (tk_...) for protected ntfy topics.
+
+    config NTFY_MIN_PRIORITY
+        int "Minimum Notification Priority (1-5)"
+        default 1
+        range 1 5
+        help
+            Only display and speak ntfy messages with priority >= this value (1=min, 3=default, 5=urgent).
+endmenu
+
 choice
     prompt "Flash Assets"
     default FLASH_DEFAULT_ASSETS if !USE_EMOTE_MESSAGE_STYLE

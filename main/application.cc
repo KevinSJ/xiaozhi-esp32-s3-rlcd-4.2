@@ -126,6 +126,9 @@ Application::Application() : notify_player_(audio_service_) {
 
 Application::~Application() {
     notify_player_.Stop();
+    if (ntfy_client_) {
+        ntfy_client_->Stop();
+    }
     if (config_web_server_) {
         config_web_server_->Stop();
     }
@@ -408,10 +411,19 @@ void Application::HandleNetworkConnectedEvent() {
             openai_client_->ReloadConfig();
         }
 
+        if (!ntfy_client_) {
+            ntfy_client_ = std::make_unique<NtfyClient>();
+            ntfy_client_->OnMessage([this](const ntfy::NtfyMessage& msg) {
+                SpeakText(msg.title, msg.message);
+            });
+        }
+        ntfy_client_->Start();
+
         if (!config_web_server_) {
             config_web_server_ = std::make_unique<ConfigWebServer>();
         }
-        config_web_server_->Start(openai_client_.get(), CONFIG_CONFIG_WEB_SERVER_PORT);
+        config_web_server_->Start(openai_client_.get(), ntfy_client_.get(),
+                                  CONFIG_CONFIG_WEB_SERVER_PORT);
 
         SetDeviceState(kDeviceStateIdle);
         if (!startup_completed_) {
@@ -431,6 +443,9 @@ void Application::HandleNetworkConnectedEvent() {
 
 void Application::HandleNetworkDisconnectedEvent() {
     auto state = GetDeviceState();
+    if (ntfy_client_) {
+        ntfy_client_->Stop();
+    }
     if (state == kDeviceStateNotifying) {
         StopNotification();
     }
@@ -1219,6 +1234,9 @@ void Application::Reboot() {
     }
     if (openai_client_) {
         openai_client_->Cancel();
+    }
+    if (ntfy_client_) {
+        ntfy_client_->Stop();
     }
     if (config_web_server_) {
         config_web_server_->Stop();
@@ -2251,6 +2269,9 @@ void Application::ResetProtocol() {
         }
         if (openai_client_) {
             openai_client_->Cancel();
+        }
+        if (ntfy_client_) {
+            ntfy_client_->Stop();
         }
         if (config_web_server_) {
             config_web_server_->Stop();

@@ -8,6 +8,8 @@
 
 #include "application.h"
 #include "cjson_utils.h"
+#include "ntfy_client.h"
+#include "ntfy_config.h"
 #include "openai_client.h"
 #include "openai_config.h"
 #include "system_info.h"
@@ -78,6 +80,16 @@ button.sec{background:#555;margin-left:8px}
 <div id="msg"></div>
 </div>
 <div class="card">
+<h2>ntfy Subscription (WebSocket)</h2>
+<label><input id="ntfy_enabled" type="checkbox" style="width:auto"> Enable ntfy Subscription</label>
+<label>Server URL</label><input id="ntfy_server_url" placeholder="https://ntfy.sh">
+<label>Topic</label><input id="ntfy_topic" placeholder="my-home-alerts">
+<label>Auth Token (leave blank to keep existing)</label><input id="ntfy_auth_token" type="password" placeholder="tk_...">
+<label>Min Priority (1-5)</label><input id="ntfy_min_priority" type="number" min="1" max="5">
+<button onclick="saveNtfy()">Save ntfy</button>
+<div id="ntfy_msg" style="margin-top:8px;font-size:.9rem;color:#1565c0"></div>
+</div>
+<div class="card">
 <label>Test Prompt / TTS</label>
 <input id="test_text" placeholder="Hello, what time is it?">
 <button onclick="sendChat()">Send to LLM + TTS</button>
@@ -90,6 +102,15 @@ async function loadCfg(){
     if(d[k]!==undefined) document.getElementById(k).value=d[k];
   }
   document.getElementById('api_key').placeholder=d.api_key_set?'(configured - leave blank to keep)':'sk-...';
+}
+async function loadNtfy(){
+  const r=await fetch('/api/ntfy');const d=await r.json();
+  document.getElementById('ntfy_enabled').checked=!!d.enabled;
+  document.getElementById('ntfy_server_url').value=d.server_url||'';
+  document.getElementById('ntfy_topic').value=d.topic||'';
+  document.getElementById('ntfy_min_priority').value=d.min_priority||1;
+  document.getElementById('ntfy_auth_token').placeholder=d.auth_token_set?'(configured - leave blank to keep)':'tk_...';
+  document.getElementById('ntfy_msg').textContent=d.connected?'WebSocket connected':'Not connected';
 }
 async function saveCfg(){
   const body={};
@@ -106,10 +127,24 @@ async function saveCfg(){
   document.getElementById('api_key').value='';
   loadCfg();
 }
+async function saveNtfy(){
+  const body={
+    enabled:document.getElementById('ntfy_enabled').checked,
+    server_url:document.getElementById('ntfy_server_url').value,
+    topic:document.getElementById('ntfy_topic').value,
+    min_priority:parseInt(document.getElementById('ntfy_min_priority').value,10)||1
+  };
+  const tk=document.getElementById('ntfy_auth_token').value;
+  if(tk) body.auth_token=tk;
+  const r=await fetch('/api/ntfy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  document.getElementById('ntfy_msg').textContent=r.ok?'Saved!':'Save failed';
+  document.getElementById('ntfy_auth_token').value='';
+  setTimeout(loadNtfy,1000);
+}
 async function clearHist(){await fetch('/api/clear_history',{method:'POST'});document.getElementById('msg').textContent='History cleared';}
 async function sendChat(){const t=document.getElementById('test_text').value;if(!t)return;await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t})});}
 async function sendSpeak(){const t=document.getElementById('test_text').value;if(!t)return;await fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t})});}
-loadCfg();
+loadCfg();loadNtfy();
 </script>
 </body>
 </html>)HTML";
@@ -117,16 +152,17 @@ loadCfg();
 
 ConfigWebServer::~ConfigWebServer() { Stop(); }
 
-bool ConfigWebServer::Start(OpenAiClient* client, int port) {
+bool ConfigWebServer::Start(OpenAiClient* client, NtfyClient* ntfy_client, int port) {
     if (server_ != nullptr) {
         return true;
     }
     client_ = client;
+    ntfy_client_ = ntfy_client;
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = static_cast<uint16_t>(port);
     config.ctrl_port = static_cast<uint16_t>(port + 100);
-    config.max_uri_handlers = 10;
+    config.max_uri_handlers = 12;
     config.stack_size = 6144;
 
     if (httpd_start(&server_, &config) != ESP_OK) {
@@ -139,6 +175,8 @@ bool ConfigWebServer::Start(OpenAiClient* client, int port) {
         {"/", HTTP_GET, HandleRootGet, this},
         {"/api/config", HTTP_GET, HandleConfigGet, this},
         {"/api/config", HTTP_POST, HandleConfigPost, this},
+        {"/api/ntfy", HTTP_GET, HandleNtfyGet, this},
+        {"/api/ntfy", HTTP_POST, HandleNtfyPost, this},
         {"/api/chat", HTTP_POST, HandleChatPost, this},
         {"/api/speak", HTTP_POST, HandleSpeakPost, this},
         {"/api/clear_history", HTTP_POST, HandleClearHistoryPost, this},
@@ -148,7 +186,7 @@ bool ConfigWebServer::Start(OpenAiClient* client, int port) {
         httpd_register_uri_handler(server_, &uri);
     }
 
-    ESP_LOGI(TAG, "OpenAI config web server listening on port %d", port);
+    ESP_LOGI(TAG, "OpenAI + ntfy config web server listening on port %d", port);
     return true;
 }
 
@@ -287,7 +325,72 @@ esp_err_t ConfigWebServer::HandleClearHistoryPost(httpd_req_t* req) {
     return ESP_OK;
 }
 
+esp_err_t ConfigWebServer::HandleNtfyGet(httpd_req_t* req) {
+    auto* self = static_cast<ConfigWebServer*>(req->user_ctx);
+    NtfyConfig cfg = self->ntfy_client_ ? self->ntfy_client_->GetConfig() : NtfyConfig::Load();
+
+    CJsonUniquePtr root(cJSON_CreateObject());
+    cJSON_AddBoolToObject(root.get(), "enabled", cfg.enabled);
+    cJSON_AddStringToObject(root.get(), "server_url", cfg.server_url.c_str());
+    cJSON_AddStringToObject(root.get(), "topic", cfg.topic.c_str());
+    cJSON_AddBoolToObject(root.get(), "auth_token_set", !cfg.auth_token.empty());
+    cJSON_AddNumberToObject(root.get(), "min_priority", cfg.min_priority);
+    cJSON_AddBoolToObject(root.get(), "connected",
+                          self->ntfy_client_ && self->ntfy_client_->IsConnected());
+
+    CJsonStringUniquePtr printed(cJSON_PrintUnformatted(root.get()));
+    SendJson(req, "200 OK", printed ? printed.get() : "{}");
+    return ESP_OK;
+}
+
+esp_err_t ConfigWebServer::HandleNtfyPost(httpd_req_t* req) {
+    auto* self = static_cast<ConfigWebServer*>(req->user_ctx);
+    std::string body;
+    if (!ReadBody(req, body)) {
+        SendJson(req, "400 Bad Request", "{\"error\":\"invalid body\"}");
+        return ESP_OK;
+    }
+
+    CJsonUniquePtr root(cJSON_Parse(body.c_str()));
+    if (!root) {
+        SendJson(req, "400 Bad Request", "{\"error\":\"invalid json\"}");
+        return ESP_OK;
+    }
+
+    NtfyConfig cfg = self->ntfy_client_ ? self->ntfy_client_->GetConfig() : NtfyConfig::Load();
+    cJSON* enabled = cJSON_GetObjectItem(root.get(), "enabled");
+    if (cJSON_IsBool(enabled)) {
+        cfg.enabled = cJSON_IsTrue(enabled);
+    }
+    cJSON* server = cJSON_GetObjectItem(root.get(), "server_url");
+    if (cJSON_IsString(server)) {
+        cfg.server_url = server->valuestring;
+    }
+    cJSON* topic = cJSON_GetObjectItem(root.get(), "topic");
+    if (cJSON_IsString(topic)) {
+        cfg.topic = topic->valuestring;
+    }
+    cJSON* token = cJSON_GetObjectItem(root.get(), "auth_token");
+    if (cJSON_IsString(token) && token->valuestring[0] != '\0') {
+        cfg.auth_token = token->valuestring;
+    }
+    cJSON* prio = cJSON_GetObjectItem(root.get(), "min_priority");
+    if (cJSON_IsNumber(prio)) {
+        cfg.min_priority = prio->valueint;
+    }
+
+    if (self->ntfy_client_) {
+        self->ntfy_client_->UpdateConfig(cfg);
+    } else {
+        NtfyConfig::Save(cfg);
+    }
+
+    SendJson(req, "200 OK", "{\"ok\":true}");
+    return ESP_OK;
+}
+
 esp_err_t ConfigWebServer::HandleStatusGet(httpd_req_t* req) {
+    auto* self = static_cast<ConfigWebServer*>(req->user_ctx);
     auto& app = Application::GetInstance();
     CJsonUniquePtr root(cJSON_CreateObject());
     cJSON_AddStringToObject(root.get(), "state",
@@ -295,6 +398,8 @@ esp_err_t ConfigWebServer::HandleStatusGet(httpd_req_t* req) {
     cJSON_AddNumberToObject(root.get(), "free_heap",
                             static_cast<double>(SystemInfo::GetFreeHeapSize()));
     cJSON_AddStringToObject(root.get(), "version", SystemInfo::GetUserAgent().c_str());
+    cJSON_AddBoolToObject(root.get(), "ntfy_connected",
+                          self->ntfy_client_ && self->ntfy_client_->IsConnected());
 
     CJsonStringUniquePtr printed(cJSON_PrintUnformatted(root.get()));
     SendJson(req, "200 OK", printed ? printed.get() : "{}");
