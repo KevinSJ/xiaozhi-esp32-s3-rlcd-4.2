@@ -32,6 +32,8 @@ set(SOURCES "audio/audio_codec.cc"
             "openai/openai_config.cc"
             "openai/openai_client.cc"
             "openai/config_web_server.cc"
+            "ntfy/ntfy_config.cc"
+            "ntfy/ntfy_client.cc"
             "mcp_server.cc"
             "system_info.cc"
             "application.cc"
@@ -42,7 +44,7 @@ set(SOURCES "audio/audio_codec.cc"
             "main.cc"
             )
 
-set(INCLUDE_DIRS "." "display" "display/lvgl_display" "display/lvgl_display/jpg" "audio" "audio/demuxer" "openai")
+set(INCLUDE_DIRS "." "display" "display/lvgl_display" "display/lvgl_display/jpg" "audio" "audio/demuxer" "openai" "ntfy")
 
 # Add board common files
 list(APPEND SOURCES
@@ -96,6 +98,10 @@ set(EMOTE_RESOLUTION "320_240")
 # Set default assets if the board uses partition table V2
 if(CONFIG_BOARD_TYPE_BREAD_COMPACT_WIFI)
     set(BOARD_DIR "bread-compact-wifi")
+    set(BUILTIN_TEXT_FONT font_noto_sans_basic_14_1)
+    set(BUILTIN_ICON_FONT font_material_symbols_14_1)
+elseif(CONFIG_BOARD_TYPE_QEMU_ESP32_S3)
+    set(BOARD_DIR "qemu-esp32-s3")
     set(BUILTIN_TEXT_FONT font_noto_sans_basic_14_1)
     set(BUILTIN_ICON_FONT font_material_symbols_14_1)
 elseif(CONFIG_BOARD_TYPE_BREAD_COMPACT_ML307)
@@ -1598,4 +1604,8 @@ if ("${size}" AND "${offset}")
     endif()
 else()
     message(STATUS "Assets partition not found, using v1 partition table")
+endif()
+
+if(CONFIG_BOARD_TYPE_QEMU_ESP32_S3)
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=adc_calc_hw_calibration_code")
 endif()
