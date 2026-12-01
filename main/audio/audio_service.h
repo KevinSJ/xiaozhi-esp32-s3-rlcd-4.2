@@ -23,7 +23,7 @@
 #include "audio_engine.h"
 #include "fixed_queue.h"
 #include "ogg_demuxer.h"
-#include "protocol.h"
+#include "audio_types.h"
 
 /*
  * There are two types of audio data flow:
@@ -87,6 +87,7 @@ struct AudioServiceCallbacks {
     // Fired when the decode/playback queues and their in-flight work are drained.
     std::function<void(void)> on_playback_drained;
     std::function<void(uint32_t playback_id, uint32_t media_position_ms)> on_playback_progress;
+    std::function<void(const int16_t* samples, size_t count)> on_pcm_input;
 };
 
 enum AudioTaskType {
@@ -152,6 +153,7 @@ public:
     void SetCallbacks(AudioServiceCallbacks& callbacks);
 
     bool PushPacketToDecodeQueue(std::unique_ptr<AudioStreamPacket> packet, bool wait = false);
+    bool PushPcmToPlaybackQueue(std::vector<int16_t>&& pcm, int sample_rate, bool wait = false);
     std::unique_ptr<AudioStreamPacket> PopPacketFromSendQueue();
     void PlaySound(const std::string_view& sound);
     bool ReadAudioData(std::vector<int16_t>& data, int sample_rate, int samples);
@@ -169,8 +171,11 @@ private:
     void* opus_decoder_ = nullptr;
     std::mutex decoder_mutex_;
     std::mutex input_resampler_mutex_;
+    std::mutex pcm_resampler_mutex_;
     esp_ae_rate_cvt_handle_t input_resampler_ = nullptr;
     esp_ae_rate_cvt_handle_t output_resampler_ = nullptr;
+    esp_ae_rate_cvt_handle_t pcm_output_resampler_ = nullptr;
+    int pcm_resampler_sample_rate_ = 0;
 
     // Encoder/Decoder state
     int encoder_sample_rate_ = 16000;
