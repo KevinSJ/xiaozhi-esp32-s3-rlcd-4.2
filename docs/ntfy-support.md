@@ -32,3 +32,22 @@ When an event with `"event": "message"` and `priority >= min_priority` arrives:
 2. Calls `Application::SpeakText(msg.title, msg.message)`:
    - Shows the notification banner and chat message on the display.
    - Streams spoken audio (`"<title>. <message>"` or `"<message>"`) through `OpenAiClient::StreamSpeech`.
+
+## Docker Build & Live ESP32-S3 QEMU Simulator Validation
+
+### Docker Image Build
+```sh
+docker build --build-arg IDF_IMAGE=espressif/idf:v6.0.2 \
+  -f docker/firmware-builder/Dockerfile \
+  -t openai-voice/firmware-builder:v6.0.2 .
+```
+- Verified `docker/firmware-builder/Dockerfile` builds cleanly with `espressif/idf:v6.0.2` and passes all 10 unit tests in `docker/firmware-builder/test_firmware_builder.py`.
+
+### Live ESP32-S3 QEMU + Mock OpenAI & Mock ntfy E2E Test
+A dedicated `qemu-esp32-s3` simulator board (`main/boards/qemu-esp32-s3/`) using QEMU's OpenETH NIC (`-nic user,model=open_eth`) and `DummyAudioCodec` was validated end-to-end with `scripts/tests/qemu_e2e_test.py --test-ntfy`:
+1. Booted ESP32-S3 firmware in `qemu-system-xtensa`, acquired DHCP IP `10.0.2.15`, started `ConfigWebServer` on port `8081`, reached `idle` (`GET /api/status`).
+2. Persisted OpenAI config to NVS (`POST /api/config` -> `GET /api/config` verified `api_key_set: true`).
+3. Executed live `POST /api/chat` -> ESP32-S3 called mock `POST /v1/chat/completions` (`Authorization: Bearer ...`) -> called mock `POST /v1/audio/speech` (`response_format: "pcm"`), streamed PCM into `AudioService`, returned to `idle`.
+4. Executed live `POST /api/speak` -> ESP32-S3 called mock `POST /v1/audio/speech` directly.
+5. Configured ntfy via `POST /api/ntfy` -> ESP32-S3 opened real WebSocket to `ws://10.0.2.2:18000/alerts/ws` with `Authorization: Bearer tk_mock_ntfy`, received pushed JSON message (`Doorbell: Package arrived`), displayed notification, and spoke it via mock OpenAI TTS (`ALL_QEMU_E2E_SIMULATOR_TESTS_PASSED`).
+
